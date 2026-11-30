@@ -42,7 +42,7 @@ export function App() {
     const rawApiBase = import.meta.env.VITE_API_URL;
     if (!rawApiBase || isTest) return undefined;
     const apiBase = rawApiBase.replace(/\/$/, '');
-    const ping = () => fetch(`${apiBase}/api/health`).catch(() => {});
+    const ping = () => fetch(`${apiBase}/api/health?db=1`).catch(() => {});
     ping();
     const timer = setInterval(ping, 8 * 60 * 1000);
     return () => clearInterval(timer);

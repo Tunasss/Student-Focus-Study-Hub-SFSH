@@ -91,9 +91,17 @@ paths:
     get:
       tags: [System]
       summary: Health check
-      description: Public liveness and database readiness probe used by the hosting platform and uptime monitors.
+      description: Public liveness probe used by the hosting platform. Pass `?db=1` (e.g., from UptimeRobot) to also verify/warm up the database connection.
       operationId: getHealth
       security: []
+      parameters:
+        - name: db
+          in: query
+          required: false
+          description: Set to `1` or `true` to also run a lightweight `SELECT 1` database check.
+          schema:
+            type: string
+            enum: ['1', 'true']
       responses:
         '200':
           description: The API and database are reachable.

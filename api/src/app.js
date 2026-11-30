@@ -25,7 +25,8 @@ function createApp({ prisma, gemini = null }) {
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/health', async (req, res) => {
-    if (typeof prisma?.$queryRaw === 'function') {
+    const checkDb = req.query.db === '1' || req.query.db === 'true';
+    if (checkDb && typeof prisma?.$queryRaw === 'function') {
       try {
         await withDbRetry(() => prisma.$queryRaw`SELECT 1`, { retries: 1, delayMs: 300 });
       } catch (err) {

@@ -52,7 +52,7 @@ describe('DB transient retry helpers', () => {
 });
 
 describe('GET /api/health & DB error handling', () => {
-  test('pings the database and returns 200 ok', async () => {
+  test('returns 200 ok without pinging DB by default (fast liveness for Render)', async () => {
     let pinged = 0;
     const prisma = createFakePrisma();
     prisma.$queryRaw = async () => {
@@ -66,10 +66,27 @@ describe('GET /api/health & DB error handling', () => {
     assert.equal(res.status, 200);
     assert.equal(res.body.success, true);
     assert.deepEqual(res.body.data, { status: 'ok' });
+    assert.equal(pinged, 0);
+  });
+
+  test('pings the database and returns 200 ok when ?db=1 is passed', async () => {
+    let pinged = 0;
+    const prisma = createFakePrisma();
+    prisma.$queryRaw = async () => {
+      pinged += 1;
+      return [{ 1: 1 }];
+    };
+    const app = createApp({ prisma });
+
+    const res = await request(app).get('/api/health?db=1');
+
+    assert.equal(res.status, 200);
+    assert.equal(res.body.success, true);
+    assert.deepEqual(res.body.data, { status: 'ok' });
     assert.equal(pinged, 1);
   });
 
-  test('retries once on transient P1001 during health check and returns 200 ok', async () => {
+  test('retries once on transient P1001 during ?db=1 health check and returns 200 ok', async () => {
     let attempts = 0;
     const prisma = createFakePrisma();
     prisma.$queryRaw = async () => {
@@ -79,21 +96,21 @@ describe('GET /api/health & DB error handling', () => {
     };
     const app = createApp({ prisma });
 
-    const res = await request(app).get('/api/health');
+    const res = await request(app).get('/api/health?db=1');
 
     assert.equal(res.status, 200);
     assert.deepEqual(res.body.data, { status: 'ok' });
     assert.equal(attempts, 2);
   });
 
-  test('returns 503 SERVICE_UNAVAILABLE when database remains unreachable', async () => {
+  test('returns 503 SERVICE_UNAVAILABLE on ?db=1 when database remains unreachable', async () => {
     const prisma = createFakePrisma();
     prisma.$queryRaw = async () => {
       throw makePrismaError('P1001', "Can't reach database server");
     };
     const app = createApp({ prisma });
 
-    const res = await request(app).get('/api/health');
+    const res = await request(app).get('/api/health?db=1');
 
     assert.equal(res.status, 503);
     assert.equal(res.body.success, false);

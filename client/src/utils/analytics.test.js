@@ -27,9 +27,10 @@ describe('analytics utils', () => {
     expect(getDailyRangeForOverview('all')).toBe('30d');
   });
 
-  test('formatDayChartLabel formats YYYY-MM-DD cleanly', () => {
-    const label = formatDayChartLabel('2026-11-12', 'en');
-    expect(label).toMatch(/11\/12|12/);
+  test('formatDayChartLabel formats YYYY-MM-DD in DD/MM format', () => {
+    expect(formatDayChartLabel('2026-11-12', 'en')).toBe('Thu, 12/11');
+    expect(formatDayChartLabel('2026-12-04', 'en')).toBe('Fri, 04/12');
+    expect(formatDayChartLabel('2026-12-04', 'vi')).toMatch(/04\/12$/);
   });
 
   test('computeMaxDailyMinutes finds highest daily value safely', () => {

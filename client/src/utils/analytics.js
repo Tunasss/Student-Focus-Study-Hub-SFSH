@@ -48,12 +48,12 @@ export function formatDayChartLabel(isoDateStr, lang = 'en') {
 
   const [y, m, d] = parts;
   const utcDate = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
-  return new Intl.DateTimeFormat(lang === 'vi' ? 'vi-VN' : 'en-US', {
+  const weekday = new Intl.DateTimeFormat(lang === 'vi' ? 'vi-VN' : 'en-GB', {
     weekday: 'short',
-    day: 'numeric',
-    month: 'numeric',
     timeZone: 'UTC',
   }).format(utcDate);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${weekday}, ${pad(d)}/${pad(m)}`;
 }
 
 export function formatSessionTimestamp(isoStr, lang = 'en') {

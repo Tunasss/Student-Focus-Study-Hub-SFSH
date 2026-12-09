@@ -61,21 +61,17 @@ function buildPrompt(input, previousProblem) {
 }
 
 // The exact generateContent request. Exported so tests (and the docs) can assert the constraints.
-function buildRequest(text, model, previousProblem = null, { disableThinking = true } = {}) {
-  const config = {
-    systemInstruction: SYSTEM_INSTRUCTION,
-    responseMimeType: 'application/json',
-    responseSchema,
-    temperature: 0,
-    candidateCount: 1,
-  };
-  if (disableThinking) {
-    config.thinkingConfig = { thinkingBudget: 0 };
-  }
+function buildRequest(text, model, previousProblem = null) {
   return {
     model,
     contents: buildPrompt(text, previousProblem),
-    config,
+    config: {
+      systemInstruction: SYSTEM_INSTRUCTION,
+      responseMimeType: 'application/json',
+      responseSchema,
+      temperature: 0,
+      candidateCount: 1,
+    },
   };
 }
 
@@ -244,29 +240,23 @@ async function analyzeSyllabusText(input, { gemini, model }) {
       try {
         response = await gemini.models.generateContent(buildRequest(input, currentModel, problem));
       } catch (err) {
+        lastErr = err;
         const status = err?.status ?? err?.code;
-        // Safety fallback: if a model rejects thinkingConfig with 400, retry once without thinkingConfig
-        if (!isTestFake && status === 400 && /thinking/i.test(String(err?.message || ''))) {
-          try {
-            response = await gemini.models.generateContent(buildRequest(input, currentModel, problem, { disableThinking: false }));
-          } catch (retryErr) {
-            throw mapUpstreamError(retryErr);
-          }
-        } else {
-          lastErr = err;
-          const isTimeout =
-            status === 504 ||
-            err?.name === 'AbortError' ||
-            err?.code === 'ETIMEDOUT' ||
-            /timeout|timed out|deadline/i.test(String(err?.message || ''));
-          // If quota exhausted (429), model discontinued (404), service high-demand (503), or timeout (504):
-          // Automatically route to next candidate model if available
-          if (!isTestFake && (status === 429 || status === 404 || status === 503 || isTimeout) && mIdx < modelsToTry.length - 1) {
-            console.warn(`[Gemini Model Routing] Model "${currentModel}" failed (${status || err?.name}: ${err.message?.slice(0, 100)}). Routing to next model: "${modelsToTry[mIdx + 1]}"...`);
-            break; // break retry loop for this model, proceed to next model in chain
-          }
-          throw mapUpstreamError(err);
+        const isTimeout =
+          status === 504 ||
+          err?.name === 'AbortError' ||
+          err?.code === 'ETIMEDOUT' ||
+          /timeout|timed out|deadline/i.test(String(err?.message || ''));
+        // If quota exhausted (429), model discontinued (404), service high-demand (503), or timeout (504):
+        // Automatically route to next candidate model if available
+        if (!isTestFake && (status === 429 || status === 404 || status === 503 || isTimeout) && mIdx < modelsToTry.length - 1) {
+          console.warn(`[Gemini Model Routing] Model "${currentModel}" failed (${status || err?.name}: ${err.message?.slice(0, 120)}). Routing to next model: "${modelsToTry[mIdx + 1]}"...`);
+          break; // break retry loop for this model, proceed to next model in chain
         }
+        if (!isTestFake) {
+          console.error(`[Gemini Error] Model "${currentModel}" failed (${status || err?.name}):`, err?.message || err);
+        }
+        throw mapUpstreamError(err);
       }
 
       try {

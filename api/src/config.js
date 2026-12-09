@@ -23,7 +23,7 @@ const config = {
   llmMock: process.env.LLM_MOCK === 'true',
   geminiApiKey: process.env.GEMINI_API_KEY || '',
   geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
-  geminiTimeoutMs: Number(process.env.GEMINI_TIMEOUT_MS) || 25_000,
+  geminiTimeoutMs: Number(process.env.GEMINI_TIMEOUT_MS) || 45_000,
 };
 
 module.exports = { config };

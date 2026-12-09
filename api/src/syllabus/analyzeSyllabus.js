@@ -19,8 +19,8 @@ const { ApiError } = require('../errors');
 const { responseSchema, syllabusOutputSchema, LIMITS } = require('./geminiSchema');
 const { sortChaptersNaturally, extractChapterNumber } = require('./chapterOrder');
 
-// Gemini Flash has a very large context window; this cap only protects against runaway input (30 pages ≈ 100k chars).
-const MAX_INPUT_CHARS = 200_000;
+// Cap sent text to keep Gemini extraction fast (~40k chars ≈ 20-30 pages of pure text, plenty for outline extraction).
+const MAX_INPUT_CHARS = 40_000;
 // Total attempts when the reply does not match the schema: the first call + 1 retry.
 const MAX_ATTEMPTS = 2;
 

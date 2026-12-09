@@ -222,9 +222,6 @@ export const syllabusApi = {
     for (const f of files) {
       if (f) formData.append('files', f);
     }
-    if (files[0]) {
-      formData.append('file', files[0]);
-    }
 
     const endpoint = courseId ? `/api/courses/${courseId}/syllabus/extract` : '/api/syllabus/extract';
 

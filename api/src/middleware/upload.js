@@ -41,10 +41,8 @@ function multiFileUpload({ field = 'files', maxCount = 20, maxBytes = 10 * 1024 
   return function multiUploadMiddleware(req, res, next) {
     upload(req, res, (err) => {
       if (!err) {
-        const fileList = [
-          ...(req.files?.[field] || []),
-          ...(req.files?.['file'] || []),
-        ];
+        const primary = req.files?.[field] || [];
+        const fileList = primary.length > 0 ? primary : (req.files?.['file'] || []);
         req.files = fileList;
         req.file = fileList[0];
         return next();

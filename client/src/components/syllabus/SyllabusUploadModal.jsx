@@ -221,48 +221,61 @@ export function SyllabusUploadModal({
     const startTime = Date.now();
 
     try {
-      for (let i = 0; i < totalFiles; i++) {
-        const file = files[i];
-        const fileIndex = i + 1;
-        const basePercent = Math.round((i / totalFiles) * 100);
+      let completedCount = 0;
+      const CONCURRENCY = Math.min(3, totalFiles);
+      const perFileResults = new Array(totalFiles);
+      let nextIdx = 0;
 
-        setFileProgress({
-          current: fileIndex,
-          total: totalFiles,
-          fileName: file.name,
-          percent: basePercent,
-          statusText:
-            lang === 'vi'
-              ? `Đang phân tích file ${fileIndex}/${totalFiles}: ${file.name}…`
-              : `Analyzing file ${fileIndex}/${totalFiles}: ${file.name}…`,
-        });
+      setFileProgress({
+        current: 1,
+        total: totalFiles,
+        fileName: files[0].name,
+        percent: 5,
+        statusText:
+          totalFiles > 1
+            ? lang === 'vi'
+              ? `Đang phân tích song song ${totalFiles} tài liệu…`
+              : `Analyzing ${totalFiles} files in parallel…`
+            : lang === 'vi'
+              ? `Đang phân tích file 1/1: ${files[0].name}…`
+              : `Analyzing file 1/1: ${files[0].name}…`,
+      });
 
-        // Call real AI extraction endpoint for this specific file
-        const response = await syllabusApi.extractSyllabus(file, course.name);
+      const worker = async () => {
+        while (nextIdx < totalFiles) {
+          const i = nextIdx;
+          nextIdx += 1;
+          const file = files[i];
 
-        const rawChapters = response?.chapters || (Array.isArray(response) ? response : (response?.topics || []));
-        for (const ch of rawChapters) {
-          accumulatedRawChapters.push({
+          // Call real AI extraction endpoint for this specific file
+          const response = await syllabusApi.extractSyllabus(file, course.name);
+          const rawChapters = response?.chapters || (Array.isArray(response) ? response : (response?.topics || []));
+          const mapped = rawChapters.map((ch) => ({
             ...ch,
             sourceFile: ch.sourceFile || ch.source_file || file.name,
+          }));
+          // When uploading multiple chapter files (e.g. 01.pdf, 02.pdf), keep at most 1 chapter per file
+          perFileResults[i] = totalFiles > 1 ? mapped.slice(0, 1) : mapped;
+
+          completedCount += 1;
+          const completedPercent = Math.round((completedCount / totalFiles) * 100);
+          setFileProgress({
+            current: completedCount,
+            total: totalFiles,
+            fileName: file.name,
+            percent: completedPercent,
+            statusText:
+              lang === 'vi'
+                ? `Đã trích xuất xong ${completedCount}/${totalFiles}: ${file.name}`
+                : `Extracted ${completedCount}/${totalFiles}: ${file.name}`,
           });
         }
+      };
 
-        const completedPercent = Math.round(((i + 1) / totalFiles) * 100);
-        setFileProgress({
-          current: fileIndex,
-          total: totalFiles,
-          fileName: file.name,
-          percent: completedPercent,
-          statusText:
-            lang === 'vi'
-              ? `Đã trích xuất xong file ${fileIndex}/${totalFiles}: ${file.name}`
-              : `Extracted file ${fileIndex}/${totalFiles}: ${file.name}`,
-        });
+      await Promise.all(Array.from({ length: CONCURRENCY }, () => worker()));
 
-        if (totalFiles > 1) {
-          await new Promise((r) => setTimeout(r, 200));
-        }
+      for (const batch of perFileResults) {
+        if (batch) accumulatedRawChapters.push(...batch);
       }
 
       const elapsed = Date.now() - startTime;
@@ -272,12 +285,19 @@ export function SyllabusUploadModal({
 
       // Sort all accumulated chapters naturally across files
       const sortedChapters = sortChaptersNaturally(accumulatedRawChapters);
+      const usedChapterNums = new Set();
 
       const formatted = sortedChapters.map((ch, idx) => {
-        const detectedNum = extractChapterNumber(ch.title) ?? extractChapterNumber(ch.sourceFile ?? ch.source_file);
-        const chapterNum = detectedNum && Number.isInteger(detectedNum) && detectedNum > 0
+        const fileNum = extractChapterNumber(ch.sourceFile ?? ch.source_file);
+        const titleNum = extractChapterNumber(ch.title);
+        const detectedNum = totalFiles > 1 ? (fileNum ?? titleNum) : (titleNum ?? fileNum);
+        let chapterNum = detectedNum && Number.isInteger(detectedNum) && detectedNum > 0
           ? detectedNum
           : (currentTopicsCount + idx + 1);
+        while (usedChapterNums.has(chapterNum)) {
+          chapterNum += 1;
+        }
+        usedChapterNums.add(chapterNum);
 
         // Normalize chapter title: ensure clean "Chapter X: <Name>" or "Chương X: <Name>"
         let rawChapterTitle = (ch.title || '').trim();

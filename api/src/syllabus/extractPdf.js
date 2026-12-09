@@ -120,6 +120,7 @@ async function extractMultiplePdfs(files) {
         text: extracted.text,
         pageCount: extracted.pageCount,
         charCount: extracted.charCount,
+        pages: extracted.pages,
       });
     } catch (err) {
       if (err.code === 'PDF_NO_TEXT_LAYER') {

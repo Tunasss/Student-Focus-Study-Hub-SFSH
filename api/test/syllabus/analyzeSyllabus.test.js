@@ -82,6 +82,7 @@ describe('buildRequest', () => {
     assert.equal(req.config.responseMimeType, 'application/json');
     assert.equal(req.config.responseSchema, responseSchema);
     assert.equal(req.config.temperature, 0);
+    assert.deepEqual(req.config.thinkingConfig, { thinkingBudget: 0 });
     assert.match(req.config.systemInstruction, /chapter|syllabus/i);
     assert.match(req.contents, /Chapter 1: Variables/);
   });

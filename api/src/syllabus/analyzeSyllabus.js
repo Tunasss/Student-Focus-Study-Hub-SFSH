@@ -109,23 +109,45 @@ function parseReply(response) {
   return parsed.data;
 }
 
-// Normalizes chapters and nested subtopics: re-sorts naturally by chapter order and renumbers 1..n
-function normalizeChapters(chapters) {
+// Normalizes chapters and nested subtopics: re-sorts naturally by chapter order,
+// enforces 1-file = 1-chapter when multiple slide decks are uploaded, and guarantees unique orders.
+function normalizeChapters(chapters, { multiFile = false } = {}) {
   if (!Array.isArray(chapters)) return [];
   const ordered = sortChaptersNaturally(chapters);
   const seenChapters = new Set();
+  const seenSourceFiles = new Set();
+  const usedOrders = new Set();
   const out = [];
 
   for (const ch of ordered) {
-    const title = String(ch.title || '').trim();
+    let title = String(ch.title || '').trim();
     if (!title) continue;
     const key = title.toLowerCase();
     if (seenChapters.has(key)) continue;
-    seenChapters.add(key);
 
     const sourceFileVal = ch.source_file ? String(ch.source_file).trim() : (ch.sourceFile ? String(ch.sourceFile).trim() : null);
-    const naturalNum = extractChapterNumber(title) ?? extractChapterNumber(sourceFileVal);
-    const resolvedOrder = naturalNum && Number.isInteger(naturalNum) && naturalNum > 0 ? naturalNum : (out.length + 1);
+    if (multiFile && sourceFileVal) {
+      const fileKey = sourceFileVal.toLowerCase();
+      if (seenSourceFiles.has(fileKey)) continue;
+      seenSourceFiles.add(fileKey);
+    }
+    seenChapters.add(key);
+
+    // When multiple files are uploaded (e.g. 01.pdf, 02.pdf), trust the filename's chapter number first
+    // so an LLM mislabeling 02.pdf as "Chapter 1" cannot collide with 01.pdf.
+    const rawNum = multiFile
+      ? (extractChapterNumber(sourceFileVal) ?? extractChapterNumber(title))
+      : (extractChapterNumber(title) ?? extractChapterNumber(sourceFileVal));
+    let resolvedOrder = rawNum && Number.isInteger(rawNum) && rawNum > 0 ? rawNum : (out.length + 1);
+    while (usedOrders.has(resolvedOrder)) {
+      resolvedOrder += 1;
+    }
+    usedOrders.add(resolvedOrder);
+
+    // Keep chapter title prefix aligned with resolvedOrder when multi-file numbering was corrected
+    if (multiFile) {
+      title = title.replace(/^((?:chapter|chương|chuong|bài|bai|unit|part|lesson)\s*)\d+(?=\s*[:.-])/i, `$1${resolvedOrder}`);
+    }
 
     const subtopicsOut = [];
     const seenSubtopics = new Set();
@@ -163,7 +185,7 @@ function normalizeChapters(chapters) {
     });
   }
 
-  return out;
+  return out.sort((a, b) => a.order - b.order);
 }
 
 // Flat normalize topics for legacy compatibility
@@ -181,10 +203,11 @@ function normalizeTopics(topics) {
   return out;
 }
 
-// Live Gemini models ordered by speed & stability for structured syllabus JSON extraction
+// Live Gemini models: prioritize gemini-3.6-flash for accurate multi-file extraction,
+// with fast fallback to gemini-3.5-flash-lite on 429/503/504/timeout (no dead 404 models).
 const CANDIDATE_MODELS = [
-  'gemini-3.5-flash-lite',
   'gemini-3.6-flash',
+  'gemini-3.5-flash-lite',
 ];
 
 async function analyzeSyllabusText(input, { gemini, model }) {
@@ -197,7 +220,7 @@ async function analyzeSyllabusText(input, { gemini, model }) {
 
   // Model chain: prioritize configured model, followed by verified live candidates
   const modelsToTry = isTestFake
-    ? [model || 'gemini-3.5-flash-lite']
+    ? [model || 'gemini-3.6-flash']
     : [
         ...(model ? [model] : []),
         ...CANDIDATE_MODELS,
@@ -260,7 +283,8 @@ async function analyzeSyllabusText(input, { gemini, model }) {
     throw mapUpstreamError(lastErr || new Error('All candidate Gemini models failed'));
   }
 
-  const chapters = normalizeChapters(data.chapters);
+  const multiFile = Array.isArray(input) && input.length > 1;
+  const chapters = normalizeChapters(data.chapters, { multiFile });
   if (chapters.length === 0) {
     throw new ApiError(
       422,

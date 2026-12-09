@@ -280,8 +280,8 @@ describe('analyzeSyllabusText', () => {
   });
 
   describe('model routing fallback (504 / 503 / 404)', () => {
-    test('CANDIDATE_MODELS prioritizes gemini-3.6-flash then gemini-3.5-flash-lite', () => {
-      assert.deepEqual(CANDIDATE_MODELS, ['gemini-3.6-flash', 'gemini-3.5-flash-lite']);
+    test('CANDIDATE_MODELS prioritizes gemini-3.5-flash-lite then gemini-3.6-flash', () => {
+      assert.deepEqual(CANDIDATE_MODELS, ['gemini-3.5-flash-lite', 'gemini-3.6-flash']);
     });
 
     test('falls back to next live candidate model on 504 GatewayTimeout', async () => {
@@ -290,7 +290,7 @@ describe('analyzeSyllabusText', () => {
         models: {
           async generateContent(req) {
             tried.push(req.model);
-            if (req.model === 'gemini-3.6-flash') {
+            if (req.model === 'gemini-3.5-flash-lite') {
               throw Object.assign(new Error('Gateway Timeout'), { status: 504 });
             }
             return { text: JSON.stringify(GOOD_REPLY) };
@@ -298,9 +298,9 @@ describe('analyzeSyllabusText', () => {
         },
       };
 
-      const result = await analyzeSyllabusText(TEXT, { gemini, model: 'gemini-3.6-flash' });
-      assert.deepEqual(tried, ['gemini-3.6-flash', 'gemini-3.5-flash-lite']);
-      assert.equal(result.model, 'gemini-3.5-flash-lite');
+      const result = await analyzeSyllabusText(TEXT, { gemini, model: 'gemini-3.5-flash-lite' });
+      assert.deepEqual(tried, ['gemini-3.5-flash-lite', 'gemini-3.6-flash']);
+      assert.equal(result.model, 'gemini-3.6-flash');
       assert.equal(result.courseCode, 'CS101');
     });
   });

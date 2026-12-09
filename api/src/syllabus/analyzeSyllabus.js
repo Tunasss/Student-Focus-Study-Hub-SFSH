@@ -207,11 +207,11 @@ function normalizeTopics(topics) {
   return out;
 }
 
-// Live Gemini models: prioritize gemini-3.6-flash for accurate multi-file extraction,
-// with fast fallback to gemini-3.5-flash-lite on 429/503/504/timeout (no dead 404 models).
+// Live Gemini models: prioritize fast gemini-3.5-flash-lite (paired with deterministic
+// normalizeChapters 1-file = 1-chapter guardrail), with fallback to gemini-3.6-flash.
 const CANDIDATE_MODELS = [
-  'gemini-3.6-flash',
   'gemini-3.5-flash-lite',
+  'gemini-3.6-flash',
 ];
 
 async function analyzeSyllabusText(input, { gemini, model }) {
@@ -224,7 +224,7 @@ async function analyzeSyllabusText(input, { gemini, model }) {
 
   // Model chain: prioritize configured model, followed by verified live candidates
   const modelsToTry = isTestFake
-    ? [model || 'gemini-3.6-flash']
+    ? [model || 'gemini-3.5-flash-lite']
     : [
         ...(model ? [model] : []),
         ...CANDIDATE_MODELS,

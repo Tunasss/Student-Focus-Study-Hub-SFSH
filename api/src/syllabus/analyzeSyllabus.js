@@ -181,16 +181,10 @@ function normalizeTopics(topics) {
   return out;
 }
 
-// High-priority modern models (prioritizing 3.x series) followed by 2.5
+// Live Gemini models ordered by speed & stability for structured syllabus JSON extraction
 const CANDIDATE_MODELS = [
-  'gemini-3.6-flash',
-  'gemini-3.5-flash',
   'gemini-3.5-flash-lite',
-  'gemini-3.1-flash-lite',
-  'gemini-3-flash-preview',
-  'gemini-3.7-flash',
-  'gemini-3.8-flash',
-  'gemini-2.5-flash',
+  'gemini-3.6-flash',
 ];
 
 async function analyzeSyllabusText(input, { gemini, model }) {
@@ -201,9 +195,9 @@ async function analyzeSyllabusText(input, { gemini, model }) {
   // If a test fake is passed (with recorded calls array), test single-model behavior directly
   const isTestFake = Boolean(gemini.calls);
 
-  // Model chain: prioritize configured model, followed by modern 3.x/2.5 candidates
+  // Model chain: prioritize configured model, followed by verified live candidates
   const modelsToTry = isTestFake
-    ? [model || 'gemini-3.6-flash']
+    ? [model || 'gemini-3.5-flash-lite']
     : [
         ...(model ? [model] : []),
         ...CANDIDATE_MODELS,
@@ -225,10 +219,15 @@ async function analyzeSyllabusText(input, { gemini, model }) {
       } catch (err) {
         lastErr = err;
         const status = err?.status ?? err?.code;
-        // If quota exhausted (429), model discontinued (404), or service high-demand (503):
+        const isTimeout =
+          status === 504 ||
+          err?.name === 'AbortError' ||
+          err?.code === 'ETIMEDOUT' ||
+          /timeout|timed out|deadline/i.test(String(err?.message || ''));
+        // If quota exhausted (429), model discontinued (404), service high-demand (503), or timeout (504):
         // Automatically route to next candidate model if available
-        if (!isTestFake && (status === 429 || status === 404 || status === 503) && mIdx < modelsToTry.length - 1) {
-          console.warn(`[Gemini Model Routing] Model "${currentModel}" failed (${status}: ${err.message?.slice(0, 100)}). Routing to next model: "${modelsToTry[mIdx + 1]}"...`);
+        if (!isTestFake && (status === 429 || status === 404 || status === 503 || isTimeout) && mIdx < modelsToTry.length - 1) {
+          console.warn(`[Gemini Model Routing] Model "${currentModel}" failed (${status || err?.name}: ${err.message?.slice(0, 100)}). Routing to next model: "${modelsToTry[mIdx + 1]}"...`);
           break; // break retry loop for this model, proceed to next model in chain
         }
         throw mapUpstreamError(err);
@@ -306,6 +305,7 @@ module.exports = {
   buildRequest,
   normalizeChapters,
   normalizeTopics,
+  CANDIDATE_MODELS,
   SYSTEM_INSTRUCTION,
   MAX_INPUT_CHARS,
   MAX_ATTEMPTS,

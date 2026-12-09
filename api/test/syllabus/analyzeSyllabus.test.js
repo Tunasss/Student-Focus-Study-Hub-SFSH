@@ -2,7 +2,7 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const { Type } = require('@google/genai');
-const { analyzeSyllabusText, buildRequest, normalizeTopics, MAX_INPUT_CHARS, MAX_ATTEMPTS } = require('../../src/syllabus/analyzeSyllabus');
+const { analyzeSyllabusText, buildRequest, normalizeTopics, CANDIDATE_MODELS, MAX_INPUT_CHARS, MAX_ATTEMPTS } = require('../../src/syllabus/analyzeSyllabus');
 const { createGeminiClient } = require('../../src/llm/gemini');
 const { MOCK_SYLLABUS } = require('../../src/llm/mockGemini');
 const { responseSchema, syllabusOutputSchema } = require('../../src/syllabus/geminiSchema');
@@ -276,6 +276,32 @@ describe('analyzeSyllabusText', () => {
 
   test('no client configured -> 503 LLM_NOT_CONFIGURED', async () => {
     await expectApiError(analyzeSyllabusText(TEXT, { gemini: null, model: MODEL }), 503, 'LLM_NOT_CONFIGURED', /GEMINI_API_KEY/);
+  });
+
+  describe('model routing fallback (504 / 503 / 404)', () => {
+    test('CANDIDATE_MODELS prioritizes gemini-3.5-flash-lite then gemini-3.6-flash', () => {
+      assert.deepEqual(CANDIDATE_MODELS, ['gemini-3.5-flash-lite', 'gemini-3.6-flash']);
+    });
+
+    test('falls back to next live candidate model on 504 GatewayTimeout', async () => {
+      const tried = [];
+      const gemini = {
+        models: {
+          async generateContent(req) {
+            tried.push(req.model);
+            if (req.model === 'gemini-3.5-flash-lite') {
+              throw Object.assign(new Error('Gateway Timeout'), { status: 504 });
+            }
+            return { text: JSON.stringify(GOOD_REPLY) };
+          },
+        },
+      };
+
+      const result = await analyzeSyllabusText(TEXT, { gemini, model: 'gemini-3.5-flash-lite' });
+      assert.deepEqual(tried, ['gemini-3.5-flash-lite', 'gemini-3.6-flash']);
+      assert.equal(result.model, 'gemini-3.6-flash');
+      assert.equal(result.courseCode, 'CS101');
+    });
   });
 });
 

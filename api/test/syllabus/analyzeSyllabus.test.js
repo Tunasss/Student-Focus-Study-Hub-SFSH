@@ -2,7 +2,7 @@
 const { test, describe } = require('node:test');
 const assert = require('node:assert/strict');
 const { Type } = require('@google/genai');
-const { analyzeSyllabusText, buildRequest, normalizeTopics, CANDIDATE_MODELS, MAX_INPUT_CHARS, MAX_ATTEMPTS } = require('../../src/syllabus/analyzeSyllabus');
+const { analyzeSyllabusText, buildRequest, normalizeChapters, normalizeTopics, CANDIDATE_MODELS, MAX_INPUT_CHARS, MAX_ATTEMPTS } = require('../../src/syllabus/analyzeSyllabus');
 const { createGeminiClient } = require('../../src/llm/gemini');
 const { MOCK_SYLLABUS } = require('../../src/llm/mockGemini');
 const { responseSchema, syllabusOutputSchema } = require('../../src/syllabus/geminiSchema');
@@ -279,8 +279,8 @@ describe('analyzeSyllabusText', () => {
   });
 
   describe('model routing fallback (504 / 503 / 404)', () => {
-    test('CANDIDATE_MODELS prioritizes gemini-3.5-flash-lite then gemini-3.6-flash', () => {
-      assert.deepEqual(CANDIDATE_MODELS, ['gemini-3.5-flash-lite', 'gemini-3.6-flash']);
+    test('CANDIDATE_MODELS prioritizes gemini-3.6-flash then gemini-3.5-flash-lite', () => {
+      assert.deepEqual(CANDIDATE_MODELS, ['gemini-3.6-flash', 'gemini-3.5-flash-lite']);
     });
 
     test('falls back to next live candidate model on 504 GatewayTimeout', async () => {
@@ -289,7 +289,7 @@ describe('analyzeSyllabusText', () => {
         models: {
           async generateContent(req) {
             tried.push(req.model);
-            if (req.model === 'gemini-3.5-flash-lite') {
+            if (req.model === 'gemini-3.6-flash') {
               throw Object.assign(new Error('Gateway Timeout'), { status: 504 });
             }
             return { text: JSON.stringify(GOOD_REPLY) };
@@ -297,10 +297,47 @@ describe('analyzeSyllabusText', () => {
         },
       };
 
-      const result = await analyzeSyllabusText(TEXT, { gemini, model: 'gemini-3.5-flash-lite' });
-      assert.deepEqual(tried, ['gemini-3.5-flash-lite', 'gemini-3.6-flash']);
-      assert.equal(result.model, 'gemini-3.6-flash');
+      const result = await analyzeSyllabusText(TEXT, { gemini, model: 'gemini-3.6-flash' });
+      assert.deepEqual(tried, ['gemini-3.6-flash', 'gemini-3.5-flash-lite']);
+      assert.equal(result.model, 'gemini-3.5-flash-lite');
       assert.equal(result.courseCode, 'CS101');
+    });
+  });
+
+  describe('normalizeChapters multi-file guardrail (1 file = 1 chapter, unique order)', () => {
+    test('deduplicates repeated source_file entries and fixes mislabeled chapter numbers from filenames', () => {
+      const messyReply = [
+        {
+          order: 1,
+          title: 'Chapter 1: Web Application Development Tools and Environment',
+          source_file: '01.pdf',
+          subtopics: [{ order: 1, title: '1.1 Language and Framework' }],
+        },
+        {
+          order: 1,
+          title: 'Chapter 1: Web Application Development Main Concepts',
+          source_file: '02.pdf',
+          subtopics: [{ order: 1, title: '1.1 Internet & HTTP' }],
+        },
+        {
+          order: 2,
+          title: 'Chapter 2: Web Application Development Tools and Environment',
+          source_file: '01.pdf',
+          subtopics: [{ order: 1, title: '2.1 Language and Framework' }],
+        },
+      ];
+
+      const chapters = normalizeChapters(messyReply, { multiFile: true });
+      assert.equal(chapters.length, 2);
+      assert.equal(chapters[0].order, 1);
+      assert.equal(chapters[0].sourceFile, '01.pdf');
+      assert.equal(chapters[0].title, 'Chapter 1: Web Application Development Tools and Environment');
+      assert.equal(chapters[0].subtopics[0].title, '1.1 Language and Framework');
+
+      assert.equal(chapters[1].order, 2);
+      assert.equal(chapters[1].sourceFile, '02.pdf');
+      assert.equal(chapters[1].title, 'Chapter 2: Web Application Development Main Concepts');
+      assert.equal(chapters[1].subtopics[0].title, '2.1 Internet & HTTP');
     });
   });
 });
